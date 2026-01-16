@@ -1,0 +1,119 @@
+import mysql.connector
+import csv
+con = mysql.connector.connect(host="localhost", user="root",password = 'ishaan123',database="fakenewsdb1")
+
+
+def add_article():
+    cursor = con.cursor()
+    x = input("title of the article ")
+    y = input("content of article ")
+    query = 'insert into articles (title,content) values (%s,%s)'
+    values = x,y
+    cursor.execute(query,values)
+    con.commit()
+    cursor.close()
+
+
+def load_fakeword_dict():
+    fake_dict = {}
+    with open("C:\\Users\\User\\keywords.txt", "r") as f:
+        for line in f:
+            line = line.strip()
+            if line: 
+                word, weight = line.split(",")
+                fake_dict[word] = int(weight)
+    return fake_dict
+
+def analyze_article(title):
+    fake_dict = load_fakeword_dict()
+    cursor = con.cursor()
+    query = "SELECT content FROM articles WHERE title=%s"
+    cursor.execute(query, (title,))
+    result = cursor.fetchone()
+    content = result[0].lower() if result else ""  
+    cursor.close()
+
+    fake_score = 0
+    for word, weight in fake_dict.items():
+        count = content.count(word.lower())
+        fake_score += count * weight
+
+    credibility = 100 - min(fake_score, 100)
+    return fake_score, credibility
+
+
+
+
+def store_result_csv(title, fake_score, credibility):
+    if credibility < 50:
+        status = 'fake'
+    else:
+        status = 'credible'
+
+    cursor = con.cursor()
+    query = "UPDATE articles SET fake_score=%s, credibility=%s, status=%s WHERE title=%s"
+    cursor.execute(query, (fake_score, credibility, status, title))
+    con.commit()
+    cursor.close()
+    with open("results.csv", "a", newline='') as f:
+        writer = csv.writer(f)
+        writer.writerow(["Title", "Fake Score", "Credibility", "Status"])
+        writer.writerow([title, fake_score, credibility, status])
+        print("Results stored for article: ",title)
+
+
+
+def flag_fake_articles(threshold=50):
+    cursor = con.cursor()
+    query = "SELECT title, credibility, status FROM articles"
+    cursor.execute(query)
+    articles = cursor.fetchall()
+    
+    print(f"Articles with credibility below {threshold} are flagged as fake:\n")
+    
+    for title, credibility, status in articles:
+        if credibility is not None and credibility < threshold:
+            print(f"- {title} | Credibility: {credibility}% | Status: {status}")
+            if status != 'fake':
+                update_query = "UPDATE articles SET status=%s WHERE title=%s"
+                cursor.execute(update_query, ('fake', title))
+    con.commit()
+    cursor.close()
+    
+    print("Flagging complete!")
+
+#mainmenu 
+    
+user_c = 'y'
+while user_c == 'y':
+    x = input("what function do u want to run ")
+    if x == 'add article':
+        add_article()
+
+    elif x == 'analyze article':
+        title = input("Enter the title of the article to analyze: ")
+        fake_score, credibility = analyze_article(title)
+        if fake_score is not None:
+            print(f"Fake Score: {fake_score}")
+            print(f"Credibility: {credibility}%")
+            
+    elif x == 'store results':
+        title = input("Enter the title of the article to store results: ")
+        fake_score, credibility = analyze_article(title)
+        if fake_score is not None:
+            store_result_csv(title, fake_score, credibility)
+    
+    elif x == 'flag fake articles':
+        flag_fake_articles()
+    
+    elif x == 'exit':
+        print("Exiting program. Goodbye!")
+        break
+    
+    else:
+        print("Invalid choice. Please try again.")
+
+    user_c = input("\nDo you want to continue? (y/n): ").lower()
+
+
+
